@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>持ち物チェックリスト</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #fff; --ink: #222; --sub: #777; --line: #e4e2dc;
+    --prep: #2f7de1; --final: #1f9d55; --danger: #d64545;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 16px 96px; }
+  h1 { font-size: 1.3rem; margin: 8px 0 4px; }
+  .lists { display: flex; gap: 8px; align-items: center; margin: 8px 0 16px; flex-wrap: wrap; }
+  select, input[type=text] {
+    font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  }
+  select { flex: 1; min-width: 140px; }
+  button {
+    font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 8px;
+    padding: 8px 12px; cursor: pointer;
+  }
+  button:active { transform: scale(.97); }
+  .lists button { padding: 8px 10px; font-size: .85rem; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+  .tab { padding: 10px; font-weight: 600; text-align: center; }
+  .tab .count { display: block; font-size: .8rem; font-weight: 400; color: var(--sub); }
+  .tab.active[data-mode=prep]  { background: var(--prep);  color: #fff; border-color: var(--prep); }
+  .tab.active[data-mode=final] { background: var(--final); color: #fff; border-color: var(--final); }
+  .tab.active .count { color: #fffd; }
+  .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
+  .progress > div { height: 100%; width: 0; transition: width .2s; }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: 12px; border: 1px solid var(--line); }
+  li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: none; }
+  li.dragging { opacity: .4; }
+  .handle { cursor: grab; color: #bbb; user-select: none; touch-action: none; padding: 0 2px; }
+  .marks { display: flex; gap: 6px; }
+  .mark {
+    width: 30px; height: 30px; border-radius: 8px; border: 2px solid var(--line); padding: 0;
+    display: grid; place-items: center; font-size: .7rem; color: #bbb; font-weight: 700;
+  }
+  .mark.prep.on  { background: var(--prep);  border-color: var(--prep);  color: #fff; }
+  .mark.final.on { background: var(--final); border-color: var(--final); color: #fff; }
+  .mark:disabled { opacity: .35; cursor: not-allowed; }
+  .name { flex: 1; word-break: break-word; cursor: text; }
+  li.done .name { color: var(--sub); text-decoration: line-through; }
+  .name input { width: 100%; }
+  .del { border: none; color: #bbb; font-size: 1.1rem; padding: 4px 8px; }
+  .del:hover { color: var(--danger); }
+  .empty { padding: 24px; text-align: center; color: var(--sub); }
+  .add { display: flex; gap: 8px; margin-top: 12px; }
+  .add input { flex: 1; }
+  .add button { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .footer { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .footer button { font-size: .85rem; color: var(--sub); }
+  .hint { font-size: .8rem; color: var(--sub); margin-top: 16px; line-height: 1.6; }
+  .banner {
+    background: var(--final); color: #fff; padding: 12px; border-radius: 10px; text-align: center;
+    font-weight: 700; margin-bottom: 12px; display: none;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>持ち物チェックリスト</h1>
+
+  <div class="lists">
+    <select id="listSelect" aria-label="リストを選ぶ"></select>
+    <button id="newList">＋ リスト</button>
+    <button id="renameList">名前変更</button>
+    <button id="deleteList">削除</button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab" data-mode="prep">① 準備<span class="count" id="prepCount"></span></button>
+    <button class="tab" data-mode="final">② 最終確認<span class="count" id="finalCount"></span></button>
+  </div>
+  <div class="progress"><div id="bar"></div></div>
+  <div class="banner" id="banner">✅ 全部そろいました。いってらっしゃい！</div>
+
+  <ul id="items"></ul>
+
+  <form class="add" id="addForm">
+    <input type="text" id="addInput" placeholder="持ち物を追加（例：財布）" autocomplete="off">
+    <button type="submit">追加</button>
+  </form>
+
+  <div class="footer">
+    <button id="resetChecks">チェックをすべて外す</button>
+    <button id="exportBtn">書き出し</button>
+    <button id="importBtn">読み込み</button>
+  </div>
+
+  <p class="hint">
+    ・<b>準備</b>：カバンに入れたら「準」をタップ<br>
+    ・<b>最終確認</b>：出発前に、もう一度確かめて「確」をタップ（準備済みのものだけ押せます）<br>
+    ・名前をタップすると編集、× で削除、⋮⋮ をドラッグで並べ替え<br>
+    ・データはこのブラウザに保存されます
+  </p>
+</main>
+
+<script>
+const KEY = 'packing-checklist-v1';
+const DEFAULT = {
+  current: 0,
+  mode: 'prep',
+  lists: [{
+    name: 'お出かけ',
+    items: ['財布', 'スマホ', '鍵', 'ハンカチ', 'ティッシュ', '充電器', '身分証'].map(n => ({ name: n, prep: false, final: false }))
+  }]
+};
+
+let state = load();
+const $ = s => document.querySelector(s);
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || structuredClone(DEFAULT); }
+  catch { return structuredClone(DEFAULT); }
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+function list() { return state.lists[state.current]; }
+
+function render() {
+  // list selector
+  const sel = $('#listSelect');
+  sel.innerHTML = '';
+  state.lists.forEach((l, i) => sel.add(new Option(l.name, i, false, i === state.current)));
+
+  // tabs
+  const items = list().items;
+  const prepN = items.filter(i => i.prep).length;
+  const finalN = items.filter(i => i.final).length;
+  $('#prepCount').textContent = `${prepN} / ${items.length}`;
+  $('#finalCount').textContent = `${finalN} / ${items.length}`;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.mode === state.mode));
+
+  const n = state.mode === 'prep' ? prepN : finalN;
+  const bar = $('#bar');
+  bar.style.width = items.length ? (n / items.length * 100) + '%' : '0';
+  bar.style.background = state.mode === 'prep' ? 'var(--prep)' : 'var(--final)';
+  $('#banner').style.display = items.length && finalN === items.length ? 'block' : 'none';
+
+  // items
+  const ul = $('#items');
+  ul.innerHTML = '';
+  if (!items.length) {
+    ul.innerHTML = '<li class="empty">まだ持ち物がありません。下から追加してください。</li>';
+    return;
+  }
+  items.forEach((it, idx) => {
+    const li = document.createElement('li');
+    li.dataset.idx = idx;
+    const done = state.mode === 'prep' ? it.prep : it.final;
+    li.classList.toggle('done', done);
+    li.innerHTML = `
+      <span class="handle" title="ドラッグで並べ替え">⋮⋮</span>
+      <span class="marks">
+        <button class="mark prep ${it.prep ? 'on' : ''}" title="準備">準</button>
+        <button class="mark final ${it.final ? 'on' : ''}" title="最終確認" ${it.prep ? '' : 'disabled'}>確</button>
+      </span>
+      <span class="name"></span>
+      <button class="del" title="削除">×</button>`;
+    li.querySelector('.name').textContent = it.name;
+
+    li.querySelector('.mark.prep').onclick = () => {
+      it.prep = !it.prep;
+      if (!it.prep) it.final = false;   // 準備を外したら最終確認も外す
+      save(); render();
+    };
+    li.querySelector('.mark.final').onclick = () => { it.final = !it.final; save(); render(); };
+    li.querySelector('.name').onclick = e => startEdit(e.currentTarget, it);
+    li.querySelector('.del').onclick = () => {
+      if (confirm(`「${it.name}」を削除しますか？`)) { items.splice(idx, 1); save(); render(); }
+    };
+    setupDrag(li.querySelector('.handle'), li);
+    ul.appendChild(li);
+  });
+}
+
+function startEdit(span, it) {
+  if (span.querySelector('input')) return;
+  const input = document.createElement('input');
+  input.type = 'text'; input.value = it.name;
+  span.textContent = ''; span.appendChild(input);
+  input.focus(); input.select();
+  let finished = false;
+  const finish = ok => {
+    if (finished) return; finished = true;
+    const v = input.value.trim();
+    if (ok && v) { it.name = v; save(); }
+    render();
+  };
+  input.onkeydown = e => {
+    if (e.key === 'Enter' && !e.isComposing) finish(true);
+    if (e.key === 'Escape') finish(false);
+  };
+  input.onblur = () => finish(true);
+}
+
+// pointer-based drag (mouse + touch)
+function setupDrag(handle, li) {
+  handle.onpointerdown = e => {
+    e.preventDefault();
+    const ul = $('#items');
+    li.classList.add('dragging');
+    const move = ev => {
+      const after = [...ul.children].find(c => c !== li && ev.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2);
+      after ? ul.insertBefore(li, after) : ul.appendChild(li);
+    };
+    const up = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      const order = [...ul.children].map(c => +c.dataset.idx);
+      const items = list().items;
+      list().items = order.map(i => items[i]);
+      save(); render();
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+  };
+}
+
+$('#addForm').onsubmit = e => {
+  e.preventDefault();
+  const names = $('#addInput').value.split(/[、,\n]/).map(s => s.trim()).filter(Boolean);
+  if (!names.length) return;
+  names.forEach(n => list().items.push({ name: n, prep: false, final: false }));
+  $('#addInput').value = '';
+  save(); render();
+  $('#addInput').focus();
+};
+
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => { state.mode = t.dataset.mode; save(); render(); });
+
+$('#listSelect').onchange = e => { state.current = +e.target.value; save(); render(); };
+$('#newList').onclick = () => {
+  const name = prompt('新しいリストの名前（例：旅行、出張）');
+  if (!name?.trim()) return;
+  const copy = state.lists.length && confirm(`「${list().name}」の持ち物をコピーしますか？`);
+  state.lists.push({ name: name.trim(), items: copy ? list().items.map(i => ({ name: i.name, prep: false, final: false })) : [] });
+  state.current = state.lists.length - 1;
+  save(); render();
+};
+$('#renameList').onclick = () => {
+  const name = prompt('リスト名', list().name);
+  if (name?.trim()) { list().name = name.trim(); save(); render(); }
+};
+$('#deleteList').onclick = () => {
+  if (state.lists.length === 1) return alert('最後のリストは削除できません。');
+  if (!confirm(`リスト「${list().name}」を削除しますか？`)) return;
+  state.lists.splice(state.current, 1);
+  state.current = 0; save(); render();
+};
+$('#resetChecks').onclick = () => {
+  if (!confirm('このリストのチェックをすべて外しますか？（持ち物は残ります）')) return;
+  list().items.forEach(i => { i.prep = false; i.final = false; });
+  state.mode = 'prep'; save(); render();
+};
+$('#exportBtn').onclick = () => {
+  const text = list().items.map(i => i.name).join('\n');
+  navigator.clipboard?.writeText(text).then(() => alert('持ち物をコピーしました（1行1品目）'), () => prompt('コピーしてください', text));
+};
+$('#importBtn').onclick = () => {
+  const text = prompt('持ち物を貼り付け（改行・読点・カンマ区切り）');
+  if (!text) return;
+  text.split(/[、,\n]/).map(s => s.trim()).filter(Boolean)
+    .forEach(n => list().items.push({ name: n, prep: false, final: false }));
+  save(); render();
+};
+
+render();
+</script>
+</body>
+</html>
